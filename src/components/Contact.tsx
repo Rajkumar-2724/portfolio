@@ -7,12 +7,29 @@ import { Reveal, Section, SectionHeading } from "./ui";
  * Contact form delivery — messages always land in the owner's inbox:
  *  1. Production: POST /api/contact -> Vercel serverless function that sends
  *     through the owner's SMTP account (see api/contact.ts).
- *  2. Local `npm run dev`: FormSubmit.co fallback (no serverless function locally).
- *  3. Optional VITE_FORMSPREE_ENDPOINT override takes priority everywhere.
+ *  2. If SMTP fails (bad/expired password), fall back to FormSubmit.co so the
+ *     message still reaches the owner's inbox. No error shown to the visitor.
+ *  3. Local `npm run dev`: FormSubmit.co directly (no serverless function locally).
+ *  4. Optional VITE_FORMSPREE_ENDPOINT override takes priority everywhere.
  */
 const FORMSPREE = import.meta.env.VITE_FORMSPREE_ENDPOINT as string | undefined;
 const FORMSUBMIT_ENDPOINT = `https://formsubmit.co/ajax/${personal.email}`;
 const USE_API = import.meta.env.PROD && !FORMSPREE;
+
+async function sendViaFormSubmit(name: string, email: string, message: string) {
+  const res = await fetch(FORMSUBMIT_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      name,
+      email,
+      message,
+      _subject: `Portfolio message from ${name}`,
+      _replyto: email,
+    }),
+  });
+  if (!res.ok) throw new Error("Delivery failed");
+}
 
 const links = [
   { label: "Email", value: personal.email, href: `mailto:${personal.email}`, icon: Mail },
@@ -51,20 +68,14 @@ export default function Contact() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name, email, message, website: data.get("website") }),
         });
-        if (!res.ok) throw new Error("Delivery failed");
+        if (res.ok) {
+          // delivered through SMTP
+        } else {
+          // SMTP rejected the message (e.g. invalid app password) - use backup delivery
+          await sendViaFormSubmit(name, email, message);
+        }
       } else {
-        const res = await fetch(FORMSUBMIT_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({
-            name,
-            email,
-            message,
-            _subject: `Portfolio message from ${name}`,
-            _replyto: email,
-          }),
-        });
-        if (!res.ok) throw new Error("Delivery failed");
+        await sendViaFormSubmit(name, email, message);
       }
       form.reset();
       setStatus("sent");
