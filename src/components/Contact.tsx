@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Github, Linkedin, Mail, Phone, Send } from "lucide-react";
 import { personal } from "../data/portfolio";
 import { Reveal, Section, SectionHeading } from "./ui";
@@ -13,22 +13,28 @@ import { Reveal, Section, SectionHeading } from "./ui";
  *  4. Optional VITE_FORMSPREE_ENDPOINT override takes priority everywhere.
  */
 const FORMSPREE = import.meta.env.VITE_FORMSPREE_ENDPOINT as string | undefined;
-const FORMSUBMIT_ENDPOINT = `https://formsubmit.co/ajax/${personal.email}`;
+const FORMSUBMIT_ACTION = `https://formsubmit.co/${personal.email}`;
+const THANKS_URL = `${window.location.origin}/?sent=1#contact`;
 const USE_API = import.meta.env.PROD && !FORMSPREE;
 
-async function sendViaFormSubmit(name: string, email: string, message: string) {
-  const res = await fetch(FORMSUBMIT_ENDPOINT, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({
-      name,
-      email,
-      message,
-      _subject: `Portfolio message from ${name}`,
-      _replyto: email,
-    }),
-  });
-  if (!res.ok) throw new Error("Delivery failed");
+/** Backup delivery: native browser POST to FormSubmit (no backend, no signup). */
+function submitViaFormSubmit(form: HTMLFormElement, name: string, email: string) {
+  const setHidden = (fieldName: string, value: string) => {
+    let input = form.querySelector<HTMLInputElement>(`input[name="${fieldName}"]`);
+    if (!input) {
+      input = document.createElement("input");
+      input.type = "hidden";
+      input.name = fieldName;
+      form.appendChild(input);
+    }
+    input.value = value;
+  };
+  setHidden("_subject", `Portfolio message from ${name}`);
+  setHidden("_replyto", email);
+  setHidden("_next", THANKS_URL);
+  form.action = FORMSUBMIT_ACTION;
+  form.method = "POST";
+  form.submit(); // bypasses React handler and navigates to FormSubmit, then back to ?sent=1
 }
 
 const links = [
@@ -42,6 +48,13 @@ type Status = "idle" | "sending" | "sent" | "error";
 
 export default function Contact() {
   const [status, setStatus] = useState<Status>("idle");
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("sent") === "1") {
+      setStatus("sent");
+      window.history.replaceState({}, "", window.location.pathname + "#contact");
+    }
+  }, []);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -72,10 +85,12 @@ export default function Contact() {
           // delivered through SMTP
         } else {
           // SMTP rejected the message (e.g. invalid app password) - use backup delivery
-          await sendViaFormSubmit(name, email, message);
+          submitViaFormSubmit(form, name, email);
+          return;
         }
       } else {
-        await sendViaFormSubmit(name, email, message);
+        submitViaFormSubmit(form, name, email);
+        return;
       }
       form.reset();
       setStatus("sent");
