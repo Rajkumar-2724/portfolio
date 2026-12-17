@@ -4,12 +4,15 @@ import { personal } from "../data/portfolio";
 import { Reveal, Section, SectionHeading } from "./ui";
 
 /**
- * Contact form delivery: native browser POST to FormSubmit.co, which forwards
- * every message straight to personal.email. No backend, no SMTP, no signup.
- * The first submission triggers a one-time confirmation email to the owner.
+ * Contact form delivery: fast in-page AJAX POST to FormSubmit.co first (no page
+ * reload, instant feedback), with a native form POST as fallback if AJAX fails.
+ * Messages forward straight to personal.email. The very first submission needs
+ * a one-time confirmation click in the owner's inbox.
  */
+const FORMSUBMIT_AJAX = `https://formsubmit.co/ajax/${personal.email}`;
 const FORMSUBMIT_ACTION = `https://formsubmit.co/${personal.email}`;
 const THANKS_URL = `${window.location.origin}/?sent=1#contact`;
+const AJAX_TIMEOUT_MS = 6000;
 
 const links = [
   { label: "Email", value: personal.email, href: `mailto:${personal.email}`, icon: Mail },
@@ -18,7 +21,7 @@ const links = [
   { label: "GitHub", value: "Rajkumar-2724", href: personal.github, icon: Github, external: true },
 ];
 
-type Status = "idle" | "sent";
+type Status = "idle" | "sending" | "sent";
 
 export default function Contact() {
   const [status, setStatus] = useState<Status>("idle");
@@ -30,15 +33,7 @@ export default function Contact() {
     }
   }, []);
 
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const data = new FormData(form);
-    if (data.get("website")) return; // honeypot for bots
-
-    const name = String(data.get("name") ?? "").trim();
-    const email = String(data.get("email") ?? "").trim();
-
+  function prepareHiddenFields(form: HTMLFormElement, name: string, email: string) {
     const setHidden = (fieldName: string, value: string) => {
       let input = form.querySelector<HTMLInputElement>(`input[name="${fieldName}"]`);
       if (!input) {
@@ -52,10 +47,55 @@ export default function Contact() {
     setHidden("_subject", `Portfolio message from ${name}`);
     setHidden("_replyto", email);
     setHidden("_next", THANKS_URL);
+  }
 
+  function submitNatively(form: HTMLFormElement) {
     form.action = FORMSUBMIT_ACTION;
     form.method = "POST";
-    form.submit(); // navigates to FormSubmit, then back to ?sent=1
+    form.submit();
+  }
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    if (data.get("website")) return; // honeypot for bots
+
+    const name = String(data.get("name") ?? "").trim();
+    const email = String(data.get("email") ?? "").trim();
+    const message = String(data.get("message") ?? "").trim();
+    prepareHiddenFields(form, name, email);
+
+    setStatus("sending");
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), AJAX_TIMEOUT_MS);
+    try {
+      const res = await fetch(FORMSUBMIT_AJAX, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          name,
+          email,
+          message,
+          _subject: `Portfolio message from ${name}`,
+          _replyto: email,
+          _captcha: "false", // skip captcha check to avoid extra delay
+        }),
+        signal: controller.signal,
+      });
+      const result = (await res.json().catch(() => ({}))) as { success?: string | boolean };
+      const ok = res.ok && String(result.success) === "true";
+      window.clearTimeout(timer);
+      if (ok) {
+        form.reset();
+        setStatus("sent");
+        return;
+      }
+      submitNatively(form); // AJAX rejected - fall back
+    } catch {
+      window.clearTimeout(timer);
+      submitNatively(form); // timeout / network error - fall back
+    }
   }
 
   const field = "w-full rounded-lg border border-white/15 bg-ink-800 px-4 py-3 text-white placeholder:text-white/30 transition-colors focus:border-lime focus:outline-none";
@@ -96,9 +136,9 @@ export default function Contact() {
               <textarea id="message" name="message" required rows={5} className={field} placeholder="How can I help?" />
             </div>
             <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
-            <button type="submit"
-              className="inline-flex items-center gap-2 rounded-full bg-lime px-7 py-3.5 font-semibold text-ink transition-transform hover:scale-[1.03] active:scale-95">
-              <Send size={18} /> Send message
+            <button type="submit" disabled={status === "sending"}
+              className="inline-flex items-center gap-2 rounded-full bg-lime px-7 py-3.5 font-semibold text-ink transition-transform hover:scale-[1.03] active:scale-95 disabled:opacity-60">
+              <Send size={18} /> {status === "sending" ? "Sending..." : "Send message"}
             </button>
             <p role="status" aria-live="polite" className="min-h-6 text-sm">
               {status === "sent" && <span className="text-lime">Message sent. Thank you, I'll reply soon.</span>}
