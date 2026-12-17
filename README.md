@@ -29,13 +29,23 @@ Put images in `public/images/projects/` and reference them as `"/images/projects
 Edit `internships` and `certifications` in `portfolio.ts`. Certificate images go in `public/images/certificates/` (referenced as `"/images/certificates/cert1.png"`). Add or remove entries freely; `verifyUrl` and `certificate` are optional.
 
 ## Contact form (delivers to your inbox)
-The form sends messages straight to `personal.email` in `src/data/portfolio.ts` using **FormSubmit.co** — no backend and no signup required.
+In production the form POSTs to **`api/contact.ts`**, a Vercel serverless function that sends mail through **your SMTP account** with Nodemailer. Visitors never see your credentials.
 
-> **One-time setup after deploying:** submit the form once from the live site. You'll receive a "Please confirm your email" message at that address — click the confirmation link. From then on, every submission is delivered to your inbox. (Skip this if you use Formspree below.)
+Required environment variables (copy `.env.example` → `.env.local` for local dev, and add the same keys in **Vercel → Project → Settings → Environment Variables**):
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=you@gmail.com
+SMTP_PASS=your-app-password
+CONTACT_TO=you@gmail.com
+```
+- Gmail needs a 16-character **App Password** (https://myaccount.google.com/apppasswords), not your normal password.
+- Use port `587` with `SMTP_SECURE=false`, or `465` with `SMTP_SECURE=true`.
+- `CONTACT_TO` is the inbox that receives messages; omit it to use `SMTP_USER`.
+- During `npm run dev` there's no serverless function, so the form falls back to FormSubmit.co (no setup needed). Locally you can test the real function with `npx vercel dev`.
 
-Optional: to use **Formspree** instead, create a free form at https://formspree.io, copy its endpoint (`https://formspree.io/f/xxxx`), and set `VITE_FORMSPREE_ENDPOINT`:
-   - Local: copy `.env.example` to `.env.local` and fill it in.
-   - Vercel: Project → Settings → Environment Variables → add `VITE_FORMSPREE_ENDPOINT`, then redeploy.
+Optional: set `VITE_FORMSPREE_ENDPOINT` to use Formspree instead of SMTP everywhere.
 
 ## Deploy on Vercel
 1. Create a GitHub repo and upload the project:

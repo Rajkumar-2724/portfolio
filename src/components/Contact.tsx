@@ -4,14 +4,15 @@ import { personal } from "../data/portfolio";
 import { Reveal, Section, SectionHeading } from "./ui";
 
 /**
- * Contact form delivery — messages always land in an inbox:
- *  1. If VITE_FORMSPREE_ENDPOINT is set (see README), send through Formspree.
- *  2. Otherwise send through FormSubmit.co straight to personal.email.
- *     No signup and no backend required. The first message triggers a one-time
- *     confirmation email to the owner; after confirming, all messages deliver.
+ * Contact form delivery — messages always land in the owner's inbox:
+ *  1. Production: POST /api/contact -> Vercel serverless function that sends
+ *     through the owner's SMTP account (see api/contact.ts).
+ *  2. Local `npm run dev`: FormSubmit.co fallback (no serverless function locally).
+ *  3. Optional VITE_FORMSPREE_ENDPOINT override takes priority everywhere.
  */
 const FORMSPREE = import.meta.env.VITE_FORMSPREE_ENDPOINT as string | undefined;
 const FORMSUBMIT_ENDPOINT = `https://formsubmit.co/ajax/${personal.email}`;
+const USE_API = import.meta.env.PROD && !FORMSPREE;
 
 const links = [
   { label: "Email", value: personal.email, href: `mailto:${personal.email}`, icon: Mail },
@@ -42,6 +43,13 @@ export default function Contact() {
           method: "POST",
           body: data,
           headers: { Accept: "application/json" },
+        });
+        if (!res.ok) throw new Error("Delivery failed");
+      } else if (USE_API) {
+        const res = await fetch("/api/contact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, email, message, website: data.get("website") }),
         });
         if (!res.ok) throw new Error("Delivery failed");
       } else {
