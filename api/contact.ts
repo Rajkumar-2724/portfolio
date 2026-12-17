@@ -1,20 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import nodemailer from "nodemailer";
 
 /**
  * Vercel serverless function: POST /api/contact
- * Sends the portfolio contact form through the owner's SMTP account.
- * All secrets come from environment variables (never from the client).
+ * Forwards the portfolio contact form to FormSubmit.co from the server, which
+ * emails it to the owner. Doing this server-side avoids the browser CORS/AJAX
+ * failure on formsubmit.co and keeps the visitor's experience instant.
  */
 
 type VercelRequest = IncomingMessage & { body?: unknown };
+type Payload = { name?: unknown; email?: unknown; message?: unknown; website?: unknown };
 
-type Payload = {
-  name?: unknown;
-  email?: unknown;
-  message?: unknown;
-  website?: unknown; // honeypot
-};
+const RECIPIENT = process.env.CONTACT_TO || process.env.SMTP_USER || "rkrajbhai726@gmail.com";
+const FORMSUBMIT_URL = `https://formsubmit.co/${RECIPIENT}`;
 
 function send(res: ServerResponse, status: number, body: unknown) {
   res.statusCode = status;
@@ -55,7 +52,7 @@ export default async function handler(req: VercelRequest, res: ServerResponse) {
     return send(res, 400, { ok: false, error: "Invalid request body" });
   }
 
-  if (data.website) return send(res, 200, { ok: true }); // silent honeypot
+  if (data.website) return send(res, 200, { ok: true }); // honeypot
 
   const name = String(data.name ?? "").trim();
   const email = String(data.email ?? "").trim();
@@ -68,31 +65,39 @@ export default async function handler(req: VercelRequest, res: ServerResponse) {
     return send(res, 400, { ok: false, error: "Invalid email address." });
   }
 
-  const { SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, CONTACT_TO } = process.env;
-  if (!SMTP_HOST || !SMTP_PORT || !SMTP_USER || !SMTP_PASS) {
-    console.error("SMTP configuration is missing");
-    return send(res, 500, { ok: false, error: "Mail service is not configured." });
-  }
-
   try {
-    const transport = nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: Number(SMTP_PORT),
-      secure: SMTP_SECURE === "true" || SMTP_PORT === "465",
-      auth: { user: SMTP_USER, pass: SMTP_PASS },
+    const form = new URLSearchParams({
+      name,
+      email,
+      message,
+      _subject: `Portfolio message from ${name}`,
+      _replyto: email,
+      _captcha: "false",
     });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 90_000);
+    let delivered = false;
+    try {
+      const response = await fetch(FORMSUBMIT_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "text/html",
+          "User-Agent": "PortfolioContactBot/1.0",
+        },
+        body: form,
+        signal: controller.signal,
+      });
+      delivered = response.ok;
+      if (!delivered) console.error("FormSubmit responded with", response.status);
+    } finally {
+      clearTimeout(timer);
+    }
 
-    await transport.sendMail({
-      from: `"Portfolio Contact" <${SMTP_USER}>`,
-      to: CONTACT_TO || SMTP_USER,
-      replyTo: email,
-      subject: `Portfolio message from ${name}`,
-      text: `${message}\n\n---\nFrom: ${name}\nEmail: ${email}`,
-    });
-
+    if (!delivered) throw new Error("Delivery failed");
     return send(res, 200, { ok: true });
   } catch (error) {
-    console.error("Mail send failed:", error);
-    return send(res, 500, { ok: false, error: "Could not send message. Please try again later." });
+    console.error("Contact delivery failed:", error);
+    return send(res, 502, { ok: false, error: "Could not send message. Please try again later." });
   }
 }

@@ -1,19 +1,13 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Github, Linkedin, Mail, Phone, Send } from "lucide-react";
 import { personal } from "../data/portfolio";
 import { Reveal, Section, SectionHeading } from "./ui";
 
 /**
- * Contact form delivery: fast in-page AJAX POST to FormSubmit.co first (no page
- * reload, instant feedback), with a native form POST as fallback if AJAX fails.
- * Messages forward straight to personal.email. The very first submission needs
- * a one-time confirmation click in the owner's inbox.
+ * Contact form: POSTs to our own /api/contact serverless function, which
+ * forwards the message to FormSubmit.co from the server. This avoids the
+ * browser CORS/AJAX failure on formsubmit.co.
  */
-const FORMSUBMIT_AJAX = `https://formsubmit.co/ajax/${personal.email}`;
-const FORMSUBMIT_ACTION = `https://formsubmit.co/${personal.email}`;
-const THANKS_URL = `${window.location.origin}/?sent=1#contact`;
-const AJAX_TIMEOUT_MS = 6000;
-
 const links = [
   { label: "Email", value: personal.email, href: `mailto:${personal.email}`, icon: Mail },
   { label: "Phone", value: personal.phone, href: `tel:${personal.phoneHref}`, icon: Phone },
@@ -21,39 +15,10 @@ const links = [
   { label: "GitHub", value: "Rajkumar-2724", href: personal.github, icon: Github, external: true },
 ];
 
-type Status = "idle" | "sending" | "sent";
+type Status = "idle" | "sending" | "sent" | "error";
 
 export default function Contact() {
   const [status, setStatus] = useState<Status>("idle");
-
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("sent") === "1") {
-      setStatus("sent");
-      window.history.replaceState({}, "", window.location.pathname + "#contact");
-    }
-  }, []);
-
-  function prepareHiddenFields(form: HTMLFormElement, name: string, email: string) {
-    const setHidden = (fieldName: string, value: string) => {
-      let input = form.querySelector<HTMLInputElement>(`input[name="${fieldName}"]`);
-      if (!input) {
-        input = document.createElement("input");
-        input.type = "hidden";
-        input.name = fieldName;
-        form.appendChild(input);
-      }
-      input.value = value;
-    };
-    setHidden("_subject", `Portfolio message from ${name}`);
-    setHidden("_replyto", email);
-    setHidden("_next", THANKS_URL);
-  }
-
-  function submitNatively(form: HTMLFormElement) {
-    form.action = FORMSUBMIT_ACTION;
-    form.method = "POST";
-    form.submit();
-  }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -64,37 +29,19 @@ export default function Contact() {
     const name = String(data.get("name") ?? "").trim();
     const email = String(data.get("email") ?? "").trim();
     const message = String(data.get("message") ?? "").trim();
-    prepareHiddenFields(form, name, email);
 
     setStatus("sending");
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), AJAX_TIMEOUT_MS);
     try {
-      const res = await fetch(FORMSUBMIT_AJAX, {
+      const res = await fetch("/api/contact", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({
-          name,
-          email,
-          message,
-          _subject: `Portfolio message from ${name}`,
-          _replyto: email,
-          _captcha: "false", // skip captcha check to avoid extra delay
-        }),
-        signal: controller.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, message, website: data.get("website") }),
       });
-      const result = (await res.json().catch(() => ({}))) as { success?: string | boolean };
-      const ok = res.ok && String(result.success) === "true";
-      window.clearTimeout(timer);
-      if (ok) {
-        form.reset();
-        setStatus("sent");
-        return;
-      }
-      submitNatively(form); // AJAX rejected - fall back
+      if (!res.ok) throw new Error("Delivery failed");
+      form.reset();
+      setStatus("sent");
     } catch {
-      window.clearTimeout(timer);
-      submitNatively(form); // timeout / network error - fall back
+      setStatus("error");
     }
   }
 
@@ -142,6 +89,12 @@ export default function Contact() {
             </button>
             <p role="status" aria-live="polite" className="min-h-6 text-sm">
               {status === "sent" && <span className="text-lime">Message sent. Thank you, I'll reply soon.</span>}
+              {status === "error" && (
+                <span className="text-white/80">
+                  Couldn't send right now. Please email{" "}
+                  <a className="underline text-lime" href={`mailto:${personal.email}`}>{personal.email}</a> directly.
+                </span>
+              )}
             </p>
           </form>
         </Reveal>
