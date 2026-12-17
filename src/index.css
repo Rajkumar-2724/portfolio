@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+html { scroll-behavior: smooth; scroll-padding-top: 5rem; }
+body { @apply bg-ink font-sans text-white/75 antialiased; overflow-x: hidden; }
+h1, h2, h3 { @apply font-display text-white; letter-spacing: -0.02em; }
+::selection { background: #D4FF24; color: #030407; }
+:focus-visible { outline: 2px solid #D4FF24; outline-offset: 3px; border-radius: 4px; }
+
+.grid-bg {
+  background-image:
+    linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+  background-size: 72px 72px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 60% 30%, #000 25%, transparent 78%);
+  mask-image: radial-gradient(ellipse 70% 60% at 60% 30%, #000 25%, transparent 78%);
+}
+.conic-border {
+  background: conic-gradient(from 0deg, #1558C9, #030407 30%, #D4FF24 50%, #030407 70%, #1558C9);
+}
+.stripe {
+  background-image: repeating-linear-gradient(135deg, rgba(21,88,201,.18) 0 2px, transparent 2px 14px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+}
