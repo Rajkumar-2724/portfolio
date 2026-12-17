@@ -4,10 +4,13 @@ import { personal } from "../data/portfolio";
 import { Reveal, Section, SectionHeading } from "./ui";
 
 /**
- * Contact form: POSTs to our own /api/contact serverless function, which
- * forwards the message to FormSubmit.co from the server. This avoids the
- * browser CORS/AJAX failure on formsubmit.co.
+ * Contact form: posts directly to Web3Forms from the browser (the method their
+ * docs recommend). Messages are delivered straight to the owner's inbox with
+ * no SMTP setup, no confirmation step, and no backend.
  */
+const WEB3FORMS_ENDPOINT = "https://api.web3forms.com/submit";
+const WEB3FORMS_KEY = "62ae035c-4e34-4ffe-8de8-5fe0d43dfb07";
+
 const links = [
   { label: "Email", value: personal.email, href: `mailto:${personal.email}`, icon: Mail },
   { label: "Phone", value: personal.phone, href: `tel:${personal.phoneHref}`, icon: Phone },
@@ -24,7 +27,7 @@ export default function Contact() {
     e.preventDefault();
     const form = e.currentTarget;
     const data = new FormData(form);
-    if (data.get("website")) return; // honeypot for bots
+    if (data.get("botcheck")) return; // honeypot for bots
 
     const name = String(data.get("name") ?? "").trim();
     const email = String(data.get("email") ?? "").trim();
@@ -32,12 +35,20 @@ export default function Contact() {
 
     setStatus("sending");
     try {
-      const res = await fetch("/api/contact", {
+      const res = await fetch(WEB3FORMS_ENDPOINT, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, message, website: data.get("website") }),
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          access_key: WEB3FORMS_KEY,
+          name,
+          email,
+          message,
+          subject: `Portfolio message from ${name}`,
+          botcheck: "",
+        }),
       });
-      if (!res.ok) throw new Error("Delivery failed");
+      const result = (await res.json().catch(() => ({}))) as { success?: boolean | string };
+      if (!res.ok || String(result.success) !== "true") throw new Error("Delivery failed");
       form.reset();
       setStatus("sent");
     } catch {
@@ -82,7 +93,7 @@ export default function Contact() {
               <label htmlFor="message" className="mb-1.5 block text-sm font-medium text-white">Message</label>
               <textarea id="message" name="message" required rows={5} className={field} placeholder="How can I help?" />
             </div>
-            <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
+            <input type="text" name="botcheck" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
             <button type="submit" disabled={status === "sending"}
               className="inline-flex items-center gap-2 rounded-full bg-lime px-7 py-3.5 font-semibold text-ink transition-transform hover:scale-[1.03] active:scale-95 disabled:opacity-60">
               <Send size={18} /> {status === "sending" ? "Sending..." : "Send message"}
