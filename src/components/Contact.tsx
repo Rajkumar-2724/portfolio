@@ -4,38 +4,12 @@ import { personal } from "../data/portfolio";
 import { Reveal, Section, SectionHeading } from "./ui";
 
 /**
- * Contact form delivery — messages always land in the owner's inbox:
- *  1. Production: POST /api/contact -> Vercel serverless function that sends
- *     through the owner's SMTP account (see api/contact.ts).
- *  2. If SMTP fails (bad/expired password), fall back to FormSubmit.co so the
- *     message still reaches the owner's inbox. No error shown to the visitor.
- *  3. Local `npm run dev`: FormSubmit.co directly (no serverless function locally).
- *  4. Optional VITE_FORMSPREE_ENDPOINT override takes priority everywhere.
+ * Contact form delivery: native browser POST to FormSubmit.co, which forwards
+ * every message straight to personal.email. No backend, no SMTP, no signup.
+ * The first submission triggers a one-time confirmation email to the owner.
  */
-const FORMSPREE = import.meta.env.VITE_FORMSPREE_ENDPOINT as string | undefined;
 const FORMSUBMIT_ACTION = `https://formsubmit.co/${personal.email}`;
 const THANKS_URL = `${window.location.origin}/?sent=1#contact`;
-const USE_API = import.meta.env.PROD && !FORMSPREE;
-
-/** Backup delivery: native browser POST to FormSubmit (no backend, no signup). */
-function submitViaFormSubmit(form: HTMLFormElement, name: string, email: string) {
-  const setHidden = (fieldName: string, value: string) => {
-    let input = form.querySelector<HTMLInputElement>(`input[name="${fieldName}"]`);
-    if (!input) {
-      input = document.createElement("input");
-      input.type = "hidden";
-      input.name = fieldName;
-      form.appendChild(input);
-    }
-    input.value = value;
-  };
-  setHidden("_subject", `Portfolio message from ${name}`);
-  setHidden("_replyto", email);
-  setHidden("_next", THANKS_URL);
-  form.action = FORMSUBMIT_ACTION;
-  form.method = "POST";
-  form.submit(); // bypasses React handler and navigates to FormSubmit, then back to ?sent=1
-}
 
 const links = [
   { label: "Email", value: personal.email, href: `mailto:${personal.email}`, icon: Mail },
@@ -44,7 +18,7 @@ const links = [
   { label: "GitHub", value: "Rajkumar-2724", href: personal.github, icon: Github, external: true },
 ];
 
-type Status = "idle" | "sending" | "sent" | "error";
+type Status = "idle" | "sent";
 
 export default function Contact() {
   const [status, setStatus] = useState<Status>("idle");
@@ -56,7 +30,7 @@ export default function Contact() {
     }
   }, []);
 
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const data = new FormData(form);
@@ -64,39 +38,24 @@ export default function Contact() {
 
     const name = String(data.get("name") ?? "").trim();
     const email = String(data.get("email") ?? "").trim();
-    const message = String(data.get("message") ?? "").trim();
 
-    setStatus("sending");
-    try {
-      if (FORMSPREE) {
-        const res = await fetch(FORMSPREE, {
-          method: "POST",
-          body: data,
-          headers: { Accept: "application/json" },
-        });
-        if (!res.ok) throw new Error("Delivery failed");
-      } else if (USE_API) {
-        const res = await fetch("/api/contact", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, email, message, website: data.get("website") }),
-        });
-        if (res.ok) {
-          // delivered through SMTP
-        } else {
-          // SMTP rejected the message (e.g. invalid app password) - use backup delivery
-          submitViaFormSubmit(form, name, email);
-          return;
-        }
-      } else {
-        submitViaFormSubmit(form, name, email);
-        return;
+    const setHidden = (fieldName: string, value: string) => {
+      let input = form.querySelector<HTMLInputElement>(`input[name="${fieldName}"]`);
+      if (!input) {
+        input = document.createElement("input");
+        input.type = "hidden";
+        input.name = fieldName;
+        form.appendChild(input);
       }
-      form.reset();
-      setStatus("sent");
-    } catch {
-      setStatus("error");
-    }
+      input.value = value;
+    };
+    setHidden("_subject", `Portfolio message from ${name}`);
+    setHidden("_replyto", email);
+    setHidden("_next", THANKS_URL);
+
+    form.action = FORMSUBMIT_ACTION;
+    form.method = "POST";
+    form.submit(); // navigates to FormSubmit, then back to ?sent=1
   }
 
   const field = "w-full rounded-lg border border-white/15 bg-ink-800 px-4 py-3 text-white placeholder:text-white/30 transition-colors focus:border-lime focus:outline-none";
@@ -137,18 +96,12 @@ export default function Contact() {
               <textarea id="message" name="message" required rows={5} className={field} placeholder="How can I help?" />
             </div>
             <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
-            <button type="submit" disabled={status === "sending"}
-              className="inline-flex items-center gap-2 rounded-full bg-lime px-7 py-3.5 font-semibold text-ink transition-transform hover:scale-[1.03] active:scale-95 disabled:opacity-60">
-              <Send size={18} /> {status === "sending" ? "Sending..." : "Send message"}
+            <button type="submit"
+              className="inline-flex items-center gap-2 rounded-full bg-lime px-7 py-3.5 font-semibold text-ink transition-transform hover:scale-[1.03] active:scale-95">
+              <Send size={18} /> Send message
             </button>
             <p role="status" aria-live="polite" className="min-h-6 text-sm">
               {status === "sent" && <span className="text-lime">Message sent. Thank you, I'll reply soon.</span>}
-              {status === "error" && (
-                <span className="text-white/80">
-                  Couldn't send right now. Please email{" "}
-                  <a className="underline text-lime" href={`mailto:${personal.email}`}>{personal.email}</a> directly.
-                </span>
-              )}
             </p>
           </form>
         </Reveal>
